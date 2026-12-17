@@ -1,107 +1,75 @@
 # Healflow
 
-A self-healing inventory workflow control plane with bounded schema repair, approval gates, durable command execution and transactional recovery.
+Healflow imports inventory feeds and recovers from known API schema changes. It validates records before writing them, asks for approval when a mapping changes, and records the result of each write so an interrupted run can resume without applying it twice.
 
-![Healflow runs in the light theme, captured from the running control plane](docs/control-runs.png)
+![Runs dashboard](docs/control-runs.png)
 
-[Dark theme](docs/control-dark.png) · [Execution detail and JSON diff](docs/control-review.png) · [Mobile](docs/control-mobile.png) · [Case study](docs/CASE_STUDY.md) · [Deployment and operations](docs/DEPLOYMENT.md)
+[Dark theme](docs/control-dark.png) · [Run detail](docs/control-review.png) · [Mobile](docs/control-mobile.png)
 
-## Control plane (v2)
+## Run locally
 
-- Authenticated FastAPI service, OpenAPI contract, admin/operator/viewer roles, mandatory idempotency keys and bounded request/rate limits.
-- Independent worker processes with a durable SQLite command queue, lease reclamation, bounded attempts and dead-job visibility.
-- Real JSON feed ingestion; schema validation and approval gates protect the destination catalog. Optional local HTTP fault scenarios are disabled by default.
-- Durable source retry budget, effect receipts and revision-guarded rollback. Audit trail and protected Prometheus-format queue metrics.
-- Non-root Docker image and Compose deployment with a persistent local volume and loopback port binding.
-
-Install the verified dependencies and configure three distinct credentials:
+Requires Python 3.12. This setup uses a local vendor simulator and a sample catalog.
 
 ```sh
-python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements.txt
+
 export HEALFLOW_ADMIN_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
 export HEALFLOW_OPERATOR_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
 export HEALFLOW_VIEWER_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
-export HEALFLOW_ENABLE_DEMO=1  # only for an isolated demonstration
+export HEALFLOW_ENABLE_DEMO=1
+
 python -m uvicorn healflow.api:create_app --factory --host 127.0.0.1 --port 8080
 ```
 
-In another terminal from this directory run `python -m healflow.worker`. Open <http://127.0.0.1:8080> and enter a configured role key. See the [deployment guide](docs/DEPLOYMENT.md) for catalog initialization, API requests, backup, monitoring and security boundaries.
+Start the worker in a second terminal from the repository root:
 
 ```sh
-python -m unittest discover -v
+python -m healflow.worker
 ```
 
-**Verification:** 54 automated tests passed locally, including authorization, payload limits, idempotency conflicts, concurrent claim and submission, expired lease recovery after a committed effect, persisted retry budget, and backup. [Test log](docs/test-results-v2.txt). Chromium exercised the actual ASGI service and independent worker, including independent run detail, filtering, search, JSON and table diffs, both color themes, mobile layout, and approval/rollback. Docker build and remote CI are separately configured, not verified locally.
+Open [localhost:8080](http://127.0.0.1:8080) and enter the value of `HEALFLOW_ADMIN_KEY` from the first terminal. Select **New run → Schema drift** to inspect the proposed inventory changes, approve the repair and roll it back.
 
-This is a single-node deployable control-plane reference, not a validated production customer deployment. Role keys are shared credentials, SQLite is local, the catalog is bounded and repair mappings are reviewed. TLS, individual identities, high availability, production external connectors, load/security testing and deployment validation remain adoption requirements. No real provider credentials are included.
+The API defaults to `healflow.db` in the working directory. Both processes must use the same local database. Use a fresh database to reset the sample catalog.
 
----
+## How it works
 
-## Standalone local demo (v1)
+The FastAPI service accepts feeds and commands, then puts them in a SQLite queue. A separate worker claims jobs under a 60-second lease. Repeated requests are deduplicated by idempotency key.
 
-Python 3.11+.
+The workflow engine supports two reviewed inventory schemas. Invalid or ambiguous records are blocked; a changed mapping requires admin approval. Inventory updates and their receipts are written in one transaction. Rollback checks the inventory revision before restoring the previous values.
 
-```sh
-python -m healflow.server --db healflow.db --port 8080
-```
-
-Open <http://127.0.0.1:8080>. Select **Schema drift**, run the workflow, review the proposed inventory changes and approve the repair. Try rolling back the completed operation.
-
-The control plane and simulated vendor both bind to loopback. Use a fresh database for a clean demo.
-
-```sh
-python -m unittest discover -v
-```
-
-## Break the workflow
-
-| Scenario | Expected behavior |
+| Fault | Behavior |
 | --- | --- |
-| Healthy source | Validate, apply and verify inventory |
-| Schema drift | Recognize the reviewed nested-field mapping, show a preview, await approval |
-| Transient vendor error | Retry actual local HTTP 503 responses, with a bounded backoff |
-| Ambiguous mapping | Block the run without writing |
-| Invalid field value | Reject the candidate without writing |
-| Interrupted after write | Resume from the persisted receipt and avoid applying the same effect twice |
+| HTTP 503 | At most three fetch attempts |
+| Schema drift | Validate a known mapping and request approval |
+| Ambiguous or invalid input | Stop without writing inventory |
+| Interruption after write | Resume using the saved receipt |
+| Concurrent inventory change | Block stale proposals and rollback conflicts |
 
-## Design
+The API exposes role-based access, feed ingestion, run commands and queue metrics. Its contract is available at `/openapi.json`.
 
-```mermaid
-flowchart LR
-    V[Local HTTP vendor] --> F[Fetch and checkpoint]
-    F --> C[Validate known mappings]
-    C -->|Ambiguous or invalid| B[Block]
-    C -->|Schema drift| A[Operator review]
-    C -->|Canonical| W[Atomic inventory write]
-    A -->|Approve| W
-    A -->|Reject| B
-    W --> R[Persist effect receipt]
-    R --> P[Verify destination]
-    P -->|Revision unchanged| U[Optional rollback]
-    R -->|Interrupted| S[Resume using receipt]
-    S --> P
-```
+## Source layout
 
-- A versioned allowlist defines two compatible schemas. Candidate validation checks identity, uniqueness, integer types and bounded values.
-- Approval is mandatory for a schema change. An inventory revision guard blocks stale proposals and rollback conflicts.
-- An atomic SQLite transaction saves each effect and its before/after state. Resuming the same run reuses that receipt instead of performing a second write.
-- Events record retry, validation, approval, application, verification and rollback decisions.
-- The demo HTTP server requires a same-origin session token for mutations, validates the host, sets a restrictive content security policy and binds only to localhost.
+| Path | Responsibility |
+| --- | --- |
+| `healflow/api.py` | HTTP API, authentication and permissions |
+| `healflow/queue.py` | Job leases, idempotency and retries |
+| `healflow/worker.py` | Command execution |
+| `healflow/engine.py` | Schema validation, checkpoints and inventory transactions |
+| `healflow/static/` | Control plane |
+| `tests/` | Engine, worker and HTTP tests |
 
-## Verification
-
-The original 31 engine and local HTTP tests passed locally, including HTTP vendor errors, HTTP control-plane authorization, invalid and ambiguous schemas, approval, restart/resume, duplicate-write prevention, stale changes and rollback conflicts. [Recorded test output](docs/test-results.txt).
-
-The actual dashboard was also exercised in Chromium: run a schema drift scenario, approve, verify, roll back and check a 390px mobile viewport. Optional screenshot reproduction:
+## Tests
 
 ```sh
-python -m pip install playwright
-python -m playwright install chromium
-PYTHONPATH=. python scripts/capture.py
+python -m pip install -r requirements-dev.txt
+python -m unittest discover -v
 ```
 
-## Boundaries
+54 tests passed locally. Chromium also exercised the control plane against the API and worker, including approval, rollback, filtering, navigation, both themes and mobile layout. See the [test output](docs/test-results-v2.txt).
 
-This is a local, single-operator demonstration, not production SaaS. Vendor behavior and inventory are synthetic; the HTTP transport and persistence are real. Repairs are deterministic and limited to reviewed mappings, not arbitrary AI-generated code. The interruption is injected after a committed transaction; the restart test reopens SQLite. The inventory and effect receipt share one database, so the exactly-once effect property does not extend to an unrelated remote store.
+## Deployment
 
-Production adoption would require provider-specific integration and idempotency, durable worker leases, persistent retry budgets, authentication/authorization, audit retention, concurrency/load testing and managed deployment. No real customer or provider account has been connected.
+- [Configuration, API examples and recovery](docs/DEPLOYMENT.md)
+- [Inventory recovery case study](docs/CASE_STUDY.md)
+
+The project runs on one host with SQLite and shared role keys. Repairs use reviewed mappings, not generated code. Write deduplication is scoped to a run in the local database, not external services. Docker and CI are configured; production deployment and real provider integration have not been verified.

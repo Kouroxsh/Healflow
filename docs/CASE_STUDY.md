@@ -1,36 +1,36 @@
-# Recovering an inventory workflow from API drift
+# Recovering an inventory import
 
-## Problem
+A vendor changes the structure of its inventory response. A client expecting flat fields can fail or silently import incorrect quantities.
 
-A store imports inventory from a vendor. The vendor changes its response structure while retaining the same inventory meaning. A flat-field integration can fail, retry repeatedly or write incomplete data. Silent corruption is worse than a visible failure.
+Healflow captures the response, checks reviewed mappings against the catalog and rejects ambiguous or invalid values. A valid schema change is held for an admin to inspect before any inventory write.
 
-## Approach
+## Example
 
-Healflow checkpoints a bounded HTTP response and runs it against reviewed schema mappings. It checks product identity and field constraints, blocks ambiguous or invalid inputs, and requests approval when the schema changes. The operator can inspect proposed price and stock changes before applying them.
+The simulator changes flat fields into nested fields:
 
-The destination write and effect receipt are committed atomically. An injected interruption after that write can be resumed without duplicating the effect. Rollback restores the prior state only when the current revision matches the recorded transaction.
+| Canonical field | Original path | New path |
+| --- | --- | --- |
+| SKU | `sku` | `product.code` |
+| Price in cents | `price_cents` | `pricing.amount_cents` |
+| Stock | `stock` | `inventory.available` |
 
-## Evidence
+Both mappings are defined in the engine. A new arbitrary schema is not inferred.
 
-| Check | Observed outcome |
+![Repair awaiting approval](control-review.png)
+
+The update and its receipt are committed together. An interruption after the transaction can be recovered by reusing the receipt. Rollback restores the prior inventory only if no newer revision has been written.
+
+## Local verification
+
+| Scenario | Observed result |
 | --- | --- |
-| Drift | v2 recognized, inventory unchanged before approval |
-| Approval | Normalized inventory matches persisted destination |
+| Schema drift | Inventory unchanged until approval |
+| Approval | Normalized records match the saved inventory |
 | Invalid or ambiguous input | No inventory write |
-| HTTP 503 | Two transient retries before successful third attempt |
-| Interrupted execution | Reopening the database and resuming leaves revision unchanged |
-| Rollback | Prior inventory restored; newer revisions protected |
-| Local test suite | 31 tests passed |
-| Chromium | Actual review, approval, completion, rollback and mobile layout verified |
+| HTTP 503 | Two retries, then successful third attempt |
+| Interrupted execution | Resume leaves the inventory revision unchanged |
+| Rollback | Prior values restored; newer revisions protected |
 
-The [desktop review screenshot](review-desktop.png), [completed execution](completed-desktop.png) and [mobile capture](review-mobile.png) show the real local control plane. These are sample-data test results, not customer outcomes or measured production savings.
+[54 automated tests](test-results-v2.txt) cover the engine and control plane, including authorization, concurrent queue claims, duplicate requests and recovery after a committed effect. The [rollback screenshot](control-rollback.png) and [mobile capture](control-mobile-detail.png) show the running application.
 
-## Commercial extension
-
-A provider-specific implementation can use the same policy-driven repair and audit pattern for catalog sync, inventory feeds or order imports. A real integration requires an authorized sandbox, a stable canonical contract, provider-supported idempotency, operational access controls and validated compensation for remote side effects. This prototype deliberately rejects unknown schema mappings rather than guessing.
-
-## Control plane upgrade (v2)
-
-The integration now exposes authenticated JSON ingestion and asynchronous commands. A separate worker claims durable jobs; the API does not perform side effects synchronously. An operator can submit a feed, while only an admin can approve a repair or authorize rollback. A viewer can inspect runs and metrics. Repeated submissions with the same idempotency key return the existing job; incompatible reuse is rejected.
-
-The new test suite includes concurrent API queue admission/worker claims, command replay after a committed effect, expiry and recovery of worker leases, approval permissions, request-size limits, retry budget persistence and consistent backup. The browser screenshots show the actual FastAPI control plane operating against a separate worker process. These are local results with a sample feed, not a production SLA.
+The data is simulated. The HTTP transport, queue and database transactions are real. No customer deployment or savings are claimed.
