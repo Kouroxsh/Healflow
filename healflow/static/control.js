@@ -77,6 +77,7 @@ function renderInventory(){$("revision").textContent=state.inventory.length+" pr
 function render(){
  if(!state)return;const {view,id}=route();$("access").textContent=state.role;
  for(const page of pages)$(page+"-page").hidden=page!==view;
+ $("view-label").textContent=({runs:"Runs",detail:"Runs",queue:"Command queue",inventory:"Inventory"})[view];
  document.querySelectorAll("[data-view]").forEach(b=>{if(b.dataset.view===(view==="detail"?"runs":view))b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
  if(view==="runs")renderRuns();if(view==="detail")renderDetail(id);if(view==="queue")renderQueue();if(view==="inventory")renderInventory();
 }
@@ -88,13 +89,17 @@ async function perform(path,data){
  if(busy||!token)return;busy=true;notify("");render();const epoch=generation;
  try{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,"Idempotency-Key":crypto.randomUUID()},body:JSON.stringify(data)});const result=await r.json();if(epoch!==generation)return;if(!r.ok)throw Error(typeof result.detail==="string"?result.detail:"Request failed");pendingJob=result.id;notify("Command queued · "+short(result.id));if(path==="/v1/scenarios")go("detail",result.run_id);await refresh()}catch(e){if(epoch===generation)notify(e.message)}finally{busy=false;render()}
 }
-$("auth").addEventListener("submit",async e=>{e.preventDefault();generation++;token=$("key").value;$("key").value="";$("login-error").textContent="";try{await refresh();$("login").hidden=true;$("console").hidden=false;$("logout").hidden=false;$("access").hidden=false;clearInterval(timer);timer=setInterval(()=>{if(!busy&&!document.hidden)refresh().catch(e=>notify(e.message))},2500)}catch(e){token=null;$("login-error").textContent=e.message}});
-$("logout").addEventListener("click",()=>{clearInterval(timer);generation++;token=null;state=null;pendingJob=null;$("console").hidden=true;$("login").hidden=false;$("logout").hidden=true;$("access").hidden=true;$("run-dialog").close();notify("");location.hash=""});
+$("auth").addEventListener("submit",async e=>{e.preventDefault();generation++;token=$("key").value;$("key").value="";$("login-error").textContent="";try{await refresh();$("login").hidden=true;$("console").hidden=false;$("logout").hidden=false;$("access").hidden=false;$("workspace-nav").hidden=false;$("connection").hidden=false;clearInterval(timer);timer=setInterval(()=>{if(!busy&&!document.hidden)refresh().catch(e=>notify(e.message))},2500)}catch(e){token=null;$("login-error").textContent=e.message}});
+$("logout").addEventListener("click",()=>{clearInterval(timer);generation++;token=null;state=null;pendingJob=null;$("console").hidden=true;$("login").hidden=false;$("logout").hidden=true;$("access").hidden=true;$("workspace-nav").hidden=true;$("connection").hidden=true;closeViewMenu();$("run-dialog").close();notify("");location.hash=""});
 $("new-run").addEventListener("click",()=>$("run-dialog").showModal());$("close-dialog").addEventListener("click",()=>$("run-dialog").close());$("cancel-run").addEventListener("click",()=>$("run-dialog").close());
 $("launch").addEventListener("submit",e=>{e.preventDefault();$("run-dialog").close();perform("/v1/scenarios",{scenario:$("scenario").value})});
 $("refresh").addEventListener("click",()=>refresh().catch(e=>notify(e.message)));
 $("home").addEventListener("click",()=>go("runs"));$("back-runs").addEventListener("click",()=>go("runs"));
-document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.view)));
+function closeViewMenu(focus=false){$("view-menu").hidden=true;$("view-trigger").setAttribute("aria-expanded","false");if(focus)$("view-trigger").focus()}
+$("view-trigger").addEventListener("click",()=>{const open=$("view-menu").hidden;$("view-menu").hidden=!open;$("view-trigger").setAttribute("aria-expanded",String(open));if(open)$("view-menu").querySelector('[aria-current="page"]')?.focus()});
+document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>{closeViewMenu();go(b.dataset.view);$("view-trigger").focus()}));
+document.addEventListener("click",e=>{if(!e.target.closest(".view-switch"))closeViewMenu()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("view-menu").hidden)closeViewMenu(true)});
 $("search").addEventListener("input",()=>state&&renderRuns());$("state-filter").addEventListener("change",()=>state&&renderRuns());
 $("diff-json").addEventListener("click",()=>{diffMode="json";render()});$("diff-table").addEventListener("click",()=>{diffMode="table";render()});
 window.addEventListener("hashchange",render);

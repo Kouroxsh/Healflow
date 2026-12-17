@@ -56,6 +56,6 @@ test_http_drift_transaction (tests.test_vendor.VendorTests.test_http_drift_trans
 test_real_http_503 (tests.test_vendor.VendorTests.test_real_http_503) ... ok
 
 ----------------------------------------------------------------------
-Ran 54 tests in 4.910s
+Ran 54 tests in 5.003s
 
 OK

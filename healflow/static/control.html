@@ -1,14 +1,22 @@
 <!doctype html>
 <html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Healflow</title><link rel="stylesheet" href="/control.css"></head>
 <body>
-<header class="topbar"><div class="top-inner"><button id="home" class="brand" type="button" aria-label="Healflow home"><span class="logomark" aria-hidden="true">h<span>·</span></span><span>healflow</span></button><div class="top-right"><button class="pill icon-button" id="theme" type="button" aria-label="Switch to dark theme">Dark</button><span class="role" id="access" hidden></span><button class="pill" id="logout" type="button" hidden>Disconnect</button></div></div></header>
+<header class="topbar"><div class="top-inner">
+<div class="top-left">
+<button id="home" class="brand" type="button" aria-label="Healflow home"><span class="logomark" aria-hidden="true">h<span>·</span></span><span>healflow</span></button>
+<nav id="workspace-nav" class="workspace-nav" aria-label="Workspace" hidden>
+<span class="nav-divider" aria-hidden="true">/</span>
+<div class="view-switch"><button id="view-trigger" class="view-trigger" type="button" aria-controls="view-menu" aria-expanded="false"><span id="view-label">Runs</span><span class="chevron" aria-hidden="true"></span></button>
+<div id="view-menu" class="view-menu" hidden><button data-view="runs" aria-current="page">Runs</button><button data-view="queue">Command queue</button><button data-view="inventory">Inventory</button></div>
+</div></nav></div>
+<div class="top-right"><div id="connection" class="connection" hidden><span class="dot"></span><span id="connection-text">Connected</span><button id="refresh" class="plain" aria-label="Refresh data" title="Refresh data">↻</button></div><button class="pill icon-button" id="theme" type="button" aria-label="Switch to dark theme">Dark</button><span class="role" id="access" hidden></span><button class="pill" id="logout" type="button" hidden>Disconnect</button></div></div></header>
 <main>
 <section id="login" class="login-view"><div class="login-content"><h1>Connect to Healflow</h1><p>Use your configured role key to access the workspace.</p><form id="auth"><label for="key">Access key</label><input id="key" type="password" required autocomplete="off" placeholder="Enter access key"><button class="primary" type="submit">Connect <span aria-hidden="true">↗</span></button></form></div><p id="login-error" role="alert"></p></section>
 <div id="console" hidden>
-<nav class="nav" aria-label="Workspace"><div class="nav-links"><button data-view="runs" aria-current="page">Runs</button><button data-view="queue">Command queue</button><button data-view="inventory">Inventory</button></div><div class="connection"><span class="dot"></span><span id="connection-text">Connected</span><button id="refresh" class="plain" aria-label="Refresh data" title="Refresh data">↻</button></div></nav>
+
 <div id="message" class="notice" role="status" hidden></div>
 <section id="runs-page" class="page">
-<div class="page-head"><div><h1>Runs<span class="heading-dot">.</span></h1><p id="run-subtitle"></p></div><button id="new-run" class="primary" hidden>New run <span aria-hidden="true">+</span></button></div>
+<div class="page-head"><div><h1>Runs</h1><p id="run-subtitle"></p></div><button id="new-run" class="primary" hidden>New run <span aria-hidden="true">+</span></button></div>
 <section class="overview" aria-label="Run activity">
 <div class="chart-main"><div class="chart-head"><h2>Elapsed time</h2><span class="muted" id="chart-range">Recent 12 runs</span></div><div id="activity-chart" class="activity-chart" role="img"></div><div id="activity-axis" class="activity-axis"></div></div>
 <div class="chart-side"><div class="chart-head"><h2>Run states</h2><span class="muted">Recent 50</span></div><div id="distribution" class="distribution"></div><div id="state-legend" class="legend"></div></div>
@@ -22,8 +30,8 @@
 <div class="detail-grid"><article class="event-section"><div class="section-head"><h2>Execution log</h2><span id="event-count" class="muted"></span></div><div id="detail"></div></article><aside class="run-aside"><div class="section-head"><h2>Run metadata</h2></div><dl id="metadata"></dl><div id="run-error" class="error-block" hidden></div></aside></div>
 <section id="diff-section" hidden><div class="section-head"><h2>Inventory diff</h2><span class="muted">Current vs proposed</span></div><div class="diff-tabs"><button id="diff-json" class="pill active" aria-pressed="true">JSON</button><button id="diff-table" class="pill" aria-pressed="false">Table</button></div><div id="diff-content"></div></section>
 </section>
-<section id="queue-page" class="page" hidden><div class="page-head"><div><h1>Command queue<span class="heading-dot">.</span></h1><p id="queue-count"></p></div></div><div id="queue-summary" class="queue-summary"></div><div class="table-scroll"><table><thead><tr><th>Command</th><th>Run</th><th>Actor</th><th>Attempts</th><th>Status</th></tr></thead><tbody id="jobs"></tbody></table><div id="empty-jobs" class="empty" hidden>No commands yet.</div></div></section>
-<section id="inventory-page" class="page" hidden><div class="page-head"><div><h1>Inventory<span class="heading-dot">.</span></h1><p id="revision"></p></div></div><div class="table-scroll"><table><thead><tr><th>SKU</th><th>Unit price</th><th>Available stock</th></tr></thead><tbody id="inventory"></tbody></table></div></section>
+<section id="queue-page" class="page" hidden><div class="page-head"><div><h1>Command queue</h1><p id="queue-count"></p></div></div><div id="queue-summary" class="queue-summary"></div><div class="table-scroll"><table><thead><tr><th>Command</th><th>Run</th><th>Actor</th><th>Attempts</th><th>Status</th></tr></thead><tbody id="jobs"></tbody></table><div id="empty-jobs" class="empty" hidden>No commands yet.</div></div></section>
+<section id="inventory-page" class="page" hidden><div class="page-head"><div><h1>Inventory</h1><p id="revision"></p></div></div><div class="table-scroll"><table><thead><tr><th>SKU</th><th>Unit price</th><th>Available stock</th></tr></thead><tbody id="inventory"></tbody></table></div></section>
 </div>
 </main>
 <dialog id="run-dialog"><form id="launch"><div class="dialog-head"><h2>New sandbox run</h2><button id="close-dialog" type="button" class="pill icon-button" aria-label="Close">×</button></div><label for="scenario">Fault scenario</label><select id="scenario"><option value="schema_drift">Schema drift</option><option value="healthy">Healthy source</option><option value="transient">HTTP 503</option><option value="ambiguous">Ambiguous mapping</option><option value="invalid">Invalid field</option><option value="crash_after_write">Interrupted after write</option></select><p class="muted">Uses the isolated vendor simulator.</p><div class="dialog-actions"><button id="cancel-run" type="button" class="pill">Cancel</button><button class="primary" type="submit">Queue run</button></div></form></dialog>
