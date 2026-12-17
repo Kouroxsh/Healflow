@@ -1,0 +1,36 @@
+test_ambiguous_never_writes (tests.test_engine.EngineTests.test_ambiguous_never_writes) ... ok
+test_approved_drift (tests.test_engine.EngineTests.test_approved_drift) ... ok
+test_drift_waits_before_write (tests.test_engine.EngineTests.test_drift_waits_before_write) ... ok
+test_duplicate_approval_rejected (tests.test_engine.EngineTests.test_duplicate_approval_rejected) ... ok
+test_healthy (tests.test_engine.EngineTests.test_healthy) ... ok
+test_invalid_never_writes (tests.test_engine.EngineTests.test_invalid_never_writes) ... ok
+test_no_inventory_changes_on_unknown_identity (tests.test_engine.EngineTests.test_no_inventory_changes_on_unknown_identity) ... ok
+test_normalize_rejects_bool (tests.test_engine.EngineTests.test_normalize_rejects_bool) ... ok
+test_normalize_rejects_duplicates (tests.test_engine.EngineTests.test_normalize_rejects_duplicates) ... ok
+test_normalize_rejects_unbounded (tests.test_engine.EngineTests.test_normalize_rejects_unbounded) ... ok
+test_reject (tests.test_engine.EngineTests.test_reject) ... ok
+test_resume_after_reopen (tests.test_engine.EngineTests.test_resume_after_reopen) ... ok
+test_resume_review_no_bypass (tests.test_engine.EngineTests.test_resume_review_no_bypass) ... ok
+test_retries_bounded (tests.test_engine.EngineTests.test_retries_bounded) ... ok
+test_rollback_conflict_no_overwrite (tests.test_engine.EngineTests.test_rollback_conflict_no_overwrite) ... ok
+test_rollback_only_once (tests.test_engine.EngineTests.test_rollback_only_once) ... ok
+test_rollback_restores (tests.test_engine.EngineTests.test_rollback_restores) ... ok
+test_run_audit_persists (tests.test_engine.EngineTests.test_run_audit_persists) ... ok
+test_stale_review_blocked (tests.test_engine.EngineTests.test_stale_review_blocked) ... ok
+test_transient_retries (tests.test_engine.EngineTests.test_transient_retries) ... ok
+test_unknown_run (tests.test_engine.EngineTests.test_unknown_run) ... ok
+test_unknown_scenario (tests.test_engine.EngineTests.test_unknown_scenario) ... ok
+test_end_to_end_drift (tests.test_http.HTTPTests.test_end_to_end_drift) ... ok
+test_host_required (tests.test_http.HTTPTests.test_host_required) ... ok
+test_invalid_json_shape (tests.test_http.HTTPTests.test_invalid_json_shape) ... ok
+test_token_required (tests.test_http.HTTPTests.test_token_required) ... ok
+test_ui_served_with_csp (tests.test_http.HTTPTests.test_ui_served_with_csp) ... ok
+test_unknown_action (tests.test_http.HTTPTests.test_unknown_action) ... ok
+test_unknown_scenario (tests.test_http.HTTPTests.test_unknown_scenario) ... ok
+test_http_drift_transaction (tests.test_vendor.VendorTests.test_http_drift_transaction) ... ok
+test_real_http_503 (tests.test_vendor.VendorTests.test_real_http_503) ... ok
+
+----------------------------------------------------------------------
+Ran 31 tests in 4.628s
+
+OK

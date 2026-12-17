@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Healflow — Workflow control</title><link rel="stylesheet" href="/style.css"></head>
+<body><main><header><div class="brand"><span class="mark">H</span> healflow <small> / control plane</small></div><div class="environment"><span></span> Local sandbox</div></header>
+<section class="heading"><div><p class="eyebrow">Inventory synchronization</p><h1>Workflow control</h1><p>Detect schema drift, validate a repair, and resume safely.</p></div><button id="refresh" class="secondary">Refresh</button></section>
+<div class="metrics" id="metrics"></div>
+<section class="panel launch"><div><h2>Run a fault scenario</h2><p>Uses an isolated vendor simulator. No production data.</p></div><form id="launch"><label class="sr" for="scenario">Scenario</label><select id="scenario"><option value="schema_drift">Schema drift · nested fields</option><option value="healthy">Healthy source</option><option value="transient">Transient vendor error</option><option value="ambiguous">Ambiguous mapping</option><option value="invalid">Invalid field value</option><option value="crash_after_write">Interrupted after write</option></select><button class="primary" type="submit">Run workflow</button></form></section>
+<div id="message" role="status"></div>
+<section class="split"><div class="panel"><div class="panel-head"><h2>Execution history</h2><span id="run-count"></span></div><div id="runs"></div></div><div class="panel"><div class="panel-head"><h2>Execution detail</h2><span id="selected-state"></span></div><div id="detail"></div></div></section>
+<section class="panel inventory"><div class="panel-head"><h2>Destination inventory</h2><span id="revision"></span></div><div class="scroll"><table><thead><tr><th>SKU</th><th>Unit price</th><th>Available stock</th></tr></thead><tbody id="inventory"></tbody></table></div></section>
+<footer>Healflow · Verified local workflow engine <span>SQLite · Explicit approval · Audit log</span></footer>
+</main><script src="/app.js" defer></script></body></html>
