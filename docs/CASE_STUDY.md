@@ -31,6 +31,6 @@ The update and its receipt are committed together. An interruption after the tra
 | Interrupted execution | Resume leaves the inventory revision unchanged |
 | Rollback | Prior values restored; newer revisions protected |
 
-[54 automated tests](test-results-v2.txt) cover the engine and control plane, including authorization, concurrent queue claims, duplicate requests and recovery after a committed effect. The [rollback screenshot](control-rollback.png) and [mobile capture](control-mobile-detail.png) show the running application.
+[58 automated tests](test-results-postgresql.txt) cover the engine and control plane, including authorization, concurrent queue claims, duplicate requests and recovery after a committed effect. The [rollback screenshot](control-rollback.png) and [mobile capture](control-mobile-detail.png) show the running application.
 
-The data is simulated. The HTTP transport, queue and database transactions are real. No customer deployment or savings are claimed.
+The data is simulated. The HTTP transport, PostgreSQL queue and database transactions are real. No customer deployment or savings are claimed.

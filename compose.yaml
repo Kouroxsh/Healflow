@@ -1,17 +1,32 @@
 services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: healflow
+      POSTGRES_USER: healflow
+      POSTGRES_PASSWORD: ${HEALFLOW_POSTGRES_PASSWORD:?set database password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U healflow -d healflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
   api:
     build: .
     ports:
       - "127.0.0.1:8080:8080"
     environment:
-      HEALFLOW_DB: /data/healflow.db
+      HEALFLOW_DATABASE_URL: ${HEALFLOW_DATABASE_URL:?set PostgreSQL DSN}
       HEALFLOW_ADMIN_KEY: ${HEALFLOW_ADMIN_KEY:?set admin key}
       HEALFLOW_OPERATOR_KEY: ${HEALFLOW_OPERATOR_KEY:?set operator key}
       HEALFLOW_VIEWER_KEY: ${HEALFLOW_VIEWER_KEY:?set viewer key}
       HEALFLOW_HOSTS: ${HEALFLOW_HOSTS:-localhost,127.0.0.1}
       HEALFLOW_ENABLE_DEMO: ${HEALFLOW_ENABLE_DEMO:-0}
-    volumes:
-      - state:/data
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
@@ -24,11 +39,12 @@ services:
     build: .
     command: ["python","-m","healflow.worker"]
     environment:
-      HEALFLOW_DB: /data/healflow.db
-    volumes:
-      - state:/data
+      HEALFLOW_DATABASE_URL: ${HEALFLOW_DATABASE_URL:?set PostgreSQL DSN}
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
 volumes:
-  state:
+  pgdata:

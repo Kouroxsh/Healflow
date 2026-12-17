@@ -4,7 +4,7 @@ import secrets
 import socket
 import subprocess
 import sys
-import tempfile
+from tests.support import isolated_database
 import time
 import urllib.request
 import json
@@ -12,11 +12,11 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 root=Path(__file__).resolve().parents[1]
-with tempfile.TemporaryDirectory() as tmp:
+with isolated_database() as dsn:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
     key=secrets.token_urlsafe(36)
-    env={**os.environ,"HEALFLOW_ADMIN_KEY":key,"HEALFLOW_OPERATOR_KEY":secrets.token_urlsafe(36),"HEALFLOW_VIEWER_KEY":secrets.token_urlsafe(36),"HEALFLOW_ENABLE_DEMO":"1","HEALFLOW_DB":str(Path(tmp)/"control.db")}
+    env={**os.environ,"HEALFLOW_ADMIN_KEY":key,"HEALFLOW_OPERATOR_KEY":secrets.token_urlsafe(36),"HEALFLOW_VIEWER_KEY":secrets.token_urlsafe(36),"HEALFLOW_ENABLE_DEMO":"1","HEALFLOW_DATABASE_URL":dsn}
     api=subprocess.Popen([sys.executable,"-m","uvicorn","healflow.api:create_app","--factory","--host","127.0.0.1","--port",str(port)],cwd=root,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     worker=subprocess.Popen([sys.executable,"-m","healflow.worker"],cwd=root,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:

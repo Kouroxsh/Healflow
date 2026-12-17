@@ -1,4 +1,4 @@
-"""Independent queue worker. Safe to run multiple processes on the same local volume."""
+"""Independent queue worker. Safe to run multiple processes on the same PostgreSQL database."""
 import argparse
 import json
 import logging
@@ -27,13 +27,13 @@ def execute(engine, job):
         elif state in ("running", "interrupted"):
             # A prior approval may have persisted before the worker died.
             with engine.tx() as c:
-                approved = c.execute("SELECT 1 FROM events WHERE run_id=? AND kind='approved'", (run,)).fetchone()
+                approved = c.execute("SELECT 1 FROM events WHERE run_id=%s AND kind='approved'", (run,)).fetchone()
             if not approved:
                 raise WorkflowError("Run is not awaiting approval")
             engine.resume(run)
         else:
             with engine.tx() as c:
-                approved = c.execute("SELECT 1 FROM events WHERE run_id=? AND kind='approved'", (run,)).fetchone()
+                approved = c.execute("SELECT 1 FROM events WHERE run_id=%s AND kind='approved'", (run,)).fetchone()
             if not approved:
                 raise WorkflowError("Run is not awaiting approval")
     elif action == "reject":
@@ -68,7 +68,7 @@ def work_once(queue):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", default=os.environ.get("HEALFLOW_DB","healflow.db"))
+    parser.add_argument("--dsn", default=os.environ.get("HEALFLOW_DATABASE_URL"))
     parser.add_argument("--once", action="store_true")
     args=parser.parse_args()
     logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s")
@@ -79,7 +79,7 @@ def main():
     signal.signal(signal.SIGTERM,halt)
     signal.signal(signal.SIGINT,halt)
     with local_vendor() as source:
-        queue=JobQueue(Engine(args.db,source=source))
+        queue=JobQueue(Engine(args.dsn,source=source))
         while not stop:
             did=work_once(queue)
             if args.once:

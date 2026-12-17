@@ -1,14 +1,13 @@
 """Durable, bounded repair of a sample inventory synchronization workflow."""
 from __future__ import annotations
 
-import contextlib
 import json
-import sqlite3
 import time
 import uuid
 import re
-from pathlib import Path
 from typing import Any
+
+from .db import database_url, migrate, transaction
 
 FIELDS = ("sku", "price_cents", "stock")
 CANONICAL = {"sku": "sku", "price_cents": "price_cents", "stock": "stock"}
@@ -97,79 +96,46 @@ def source_fixture(scenario: str, attempt: int) -> list:
 
 
 class Engine:
-    def __init__(self, path: str | Path, *, sleeper=time.sleep, source=None):
-        self.path = str(path)
-        with contextlib.closing(sqlite3.connect(self.path, timeout=10)) as c:
-            c.execute("PRAGMA journal_mode=WAL")
+    def __init__(self, dsn=None, *, sleeper=time.sleep, source=None):
+        self.dsn = database_url(dsn)
         self.sleeper = sleeper
         self.source = source
-        with self.tx() as c:
-            c.executescript("""
-            CREATE TABLE IF NOT EXISTS runs(
-                id TEXT PRIMARY KEY, scenario TEXT NOT NULL, state TEXT NOT NULL,
-                checkpoint TEXT NOT NULL, raw TEXT, proposal TEXT, version TEXT,
-                error TEXT, base_revision INTEGER, created REAL NOT NULL, updated REAL NOT NULL);
-            CREATE TABLE IF NOT EXISTS fetch_attempts(run_id TEXT PRIMARY KEY, attempts INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS events(
-                id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
-                kind TEXT NOT NULL, detail TEXT NOT NULL, at REAL NOT NULL);
-            CREATE TABLE IF NOT EXISTS inventory(
-                sku TEXT PRIMARY KEY, price_cents INTEGER NOT NULL, stock INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS effects(
-                run_id TEXT PRIMARY KEY, before_json TEXT NOT NULL, after_json TEXT NOT NULL,
-                revision INTEGER NOT NULL, rolled_back INTEGER NOT NULL DEFAULT 0);
-            CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value INTEGER NOT NULL);
-            INSERT OR IGNORE INTO meta VALUES('revision',0);
-            CREATE INDEX IF NOT EXISTS events_run_id ON events(run_id,id);
-            CREATE INDEX IF NOT EXISTS runs_created ON runs(created DESC);
-            """)
-            if c.execute("SELECT COUNT(*) FROM inventory").fetchone()[0] == 0:
-                c.executemany("INSERT INTO inventory VALUES(?,?,?)",
-                              [("KB-01", 7500, 10), ("MS-02", 3500, 6), ("HD-03", 8500, 3)])
+        migrate(self.dsn)
 
-    @contextlib.contextmanager
-    def tx(self):
-        c = sqlite3.connect(self.path, timeout=10)
-        c.row_factory = sqlite3.Row
-        c.execute("PRAGMA busy_timeout=10000")
-        c.execute("PRAGMA foreign_keys=ON")
-        try:
-            c.execute("BEGIN IMMEDIATE")
-            yield c
-            c.commit()
-        except BaseException:
-            c.rollback()
-            raise
-        finally:
-            c.close()
+    def tx(self, *, read_only=False):
+        return transaction(self.dsn, read_only=read_only)
+
+    def _revision(self, c, *, lock=False):
+        query = "SELECT value FROM meta WHERE key='revision'"
+        return c.execute(query + (" FOR UPDATE" if lock else "")).fetchone()["value"]
 
     def _event(self, c, run, kind, detail):
-        c.execute("INSERT INTO events(run_id,kind,detail,at) VALUES (?,?,?,?)",
+        c.execute("INSERT INTO events(run_id,kind,detail,at) VALUES (%s,%s,%s,%s)",
                   (run, kind, detail, time.time()))
 
     def _update(self, c, run, **values):
         # Column names only come from internal calls.
         values["updated"] = time.time()
-        c.execute("UPDATE runs SET " + ",".join(k + "=?" for k in values) + " WHERE id=?",
+        c.execute("UPDATE runs SET " + ",".join(k + "=%s" for k in values) + " WHERE id=%s",
                   [*values.values(), run])
 
     def _inventory(self, c):
         return [dict(r) for r in c.execute("SELECT * FROM inventory ORDER BY sku")]
 
-    def _run(self, c, run):
-        row = c.execute("SELECT * FROM runs WHERE id=?", (run,)).fetchone()
+    def _run(self, c, run, *, lock=True):
+        row = c.execute("SELECT * FROM runs WHERE id=%s" + (" FOR UPDATE" if lock else ""), (run,)).fetchone()
         if row is None:
             raise WorkflowError("Unknown run")
         return row
 
     def snapshot(self):
-        with self.tx() as c:
+        with self.tx(read_only=True) as c:
             rows = [dict(r) for r in c.execute("SELECT id,scenario,state,checkpoint,version,error,created,updated,proposal FROM runs ORDER BY created DESC LIMIT 50")]
             for row in rows:
                 row["proposal"] = json.loads(row["proposal"]) if row["proposal"] else None
-                row["events"] = [dict(e) for e in c.execute("SELECT kind,detail,at FROM events WHERE run_id=? ORDER BY id", (row["id"],))]
+                row["events"] = [dict(e) for e in c.execute("SELECT kind,detail,at FROM events WHERE run_id=%s ORDER BY id", (row["id"],))]
             return {"runs": rows, "inventory": self._inventory(c),
-                    "revision": c.execute("SELECT value FROM meta WHERE key='revision'").fetchone()[0]}
+                    "revision": self._revision(c)}
 
     def create_run(self, scenario, run=None, *, raw=None, actor="local"):
         if scenario not in SCENARIOS and not (scenario == "ingested" and raw is not None):
@@ -183,14 +149,14 @@ class Engine:
         if encoded is not None and len(encoded.encode()) > 128_000:
             raise WorkflowError("Source payload exceeds limit")
         with self.tx() as c:
-            old = c.execute("SELECT * FROM runs WHERE id=?", (run,)).fetchone()
-            if old:
-                if old["scenario"] != scenario:
+            now = time.time()
+            inserted = c.execute("INSERT INTO runs(id,scenario,state,checkpoint,raw,created,updated) VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING RETURNING id",
+                      (run, scenario, "running", "fetched" if encoded is not None else "created", encoded, now, now)).fetchone()
+            if not inserted:
+                old = self._run(c, run)
+                if old["scenario"] != scenario or (encoded is not None and old["raw"] != encoded):
                     raise WorkflowError("Run identifier conflict")
                 return run
-            now = time.time()
-            c.execute("INSERT INTO runs(id,scenario,state,checkpoint,raw,created,updated) VALUES(?,?,?,?,?,?,?)",
-                      (run, scenario, "running", "fetched" if encoded is not None else "created", encoded, now, now))
             self._event(c, run, "started", f"Scenario: {scenario}; actor: {actor}")
         return run
 
@@ -200,11 +166,11 @@ class Engine:
         return run
 
     def run_state(self, run):
-        with self.tx() as c:
-            return dict(self._run(c, run))
+        with self.tx(read_only=True) as c:
+            return dict(self._run(c, run, lock=False))
 
     def resume(self, run):
-        # Serialize each state-changing step with SQLite; re-read state before every write.
+        # Lock the run row for each state transition; the vendor call runs outside the transaction.
         with self.tx() as c:
             row = self._run(c, run)
             if row["state"] not in ("running", "interrupted"):
@@ -220,17 +186,17 @@ class Engine:
                     current = self._run(c, run)
                     if current["checkpoint"] != "created" or current["state"] != "running":
                         break
-                    c.execute("INSERT OR IGNORE INTO fetch_attempts VALUES(?,0)", (run,))
-                    attempt = c.execute("SELECT attempts FROM fetch_attempts WHERE run_id=?", (run,)).fetchone()[0] + 1
+                    c.execute("INSERT INTO fetch_attempts VALUES(%s,0) ON CONFLICT (run_id) DO NOTHING", (run,))
+                    attempt = c.execute("SELECT attempts FROM fetch_attempts WHERE run_id=%s", (run,)).fetchone()["attempts"] + 1
                     if attempt > 3:
                         self._update(c, run, state="blocked", error="Persistent retry budget exhausted")
                         self._event(c, run, "blocked", "Persistent retry budget exhausted")
                         return
-                    c.execute("UPDATE fetch_attempts SET attempts=? WHERE run_id=?", (attempt, run))
+                    c.execute("UPDATE fetch_attempts SET attempts=%s WHERE run_id=%s", (attempt, run))
                 try:
                     raw = (self.source or source_fixture)(scenario, attempt)
                     with self.tx() as c:
-                        if self._run(c, run)["checkpoint"] != "created":
+                        if self._run(c, run)["checkpoint"] != "created" or c.execute("SELECT attempts FROM fetch_attempts WHERE run_id=%s",(run,)).fetchone()["attempts"] != attempt:
                             break
                         self._update(c, run, raw=encode(raw), checkpoint="fetched")
                         self._event(c, run, "fetched", f"{len(raw) if isinstance(raw, list) else 0} records captured; attempt {attempt}.")
@@ -239,17 +205,18 @@ class Engine:
                     with self.tx() as c:
                         self._event(c, run, "retry", f"{exc}; attempt {attempt}/3.")
                     if attempt == 3:
-                        self.fail(run, str(exc))
+                        self.fail(run, str(exc), attempt=attempt)
                         return
                     self.sleeper(0.06 * 2 ** (attempt - 1))
                 except WorkflowError as exc:
-                    self.fail(run, str(exc))
+                    self.fail(run, str(exc), attempt=attempt)
                     return
         with self.tx() as c:
             row = self._run(c, run)
             if row["state"] != "running":
                 return
             if row["checkpoint"] == "fetched":
+                revision = self._revision(c, lock=True)
                 raw = json.loads(row["raw"])
                 expected = {r["sku"] for r in self._inventory(c)}
                 valid = candidates(raw, expected)
@@ -259,7 +226,6 @@ class Engine:
                     self._event(c, run, "blocked", message)
                     return
                 version, normalized = valid[0]
-                revision = c.execute("SELECT value FROM meta WHERE key='revision'").fetchone()[0]
                 self._update(c, run, proposal=encode(normalized), version=version, base_revision=revision)
                 if version != "v1":
                     self._event(c, run, "drift", "Expected flat v1 fields; detected reviewed v2 nested mapping.")
@@ -287,8 +253,13 @@ class Engine:
             self._update(c, run, state="blocked", error="Operator rejected repair")
             self._event(c, run, "rejected", "No inventory changes made.")
 
-    def fail(self, run, error):
+    def fail(self, run, error, *, attempt=None):
         with self.tx() as c:
+            row = self._run(c, run)
+            if attempt is not None:
+                current = c.execute("SELECT attempts FROM fetch_attempts WHERE run_id=%s",(run,)).fetchone()
+                if row["state"] != "running" or row["checkpoint"] != "created" or not current or current["attempts"] != attempt:
+                    return
             self._update(c, run, state="blocked", error=error)
             self._event(c, run, "blocked", error)
 
@@ -297,7 +268,8 @@ class Engine:
             row = self._run(c, run)
             if row["state"] != "running" or row["checkpoint"] not in ("validated", "written"):
                 return
-            existing = c.execute("SELECT * FROM effects WHERE run_id=?", (run,)).fetchone()
+            current_revision = self._revision(c, lock=True)
+            existing = c.execute("SELECT * FROM effects WHERE run_id=%s", (run,)).fetchone()
             if existing is None:
                 before = self._inventory(c)
                 after = json.loads(row["proposal"])
@@ -305,16 +277,15 @@ class Engine:
                     self._update(c, run, state="blocked", error="Inventory identity changed before commit")
                     self._event(c, run, "blocked", "Stale proposal; inventory identity changed.")
                     return
-                current_revision = c.execute("SELECT value FROM meta WHERE key='revision'").fetchone()[0]
                 if current_revision != row["base_revision"]:
                     self._update(c, run, state="blocked", error="Stale proposal; inventory revision changed")
                     self._event(c, run, "blocked", "Stale proposal; start a fresh run.")
                     return
                 revision = current_revision + 1
-                c.executemany("UPDATE inventory SET price_cents=?,stock=? WHERE sku=?",
+                c.cursor().executemany("UPDATE inventory SET price_cents=%s,stock=%s WHERE sku=%s",
                               [(r["price_cents"], r["stock"], r["sku"]) for r in after])
-                c.execute("UPDATE meta SET value=? WHERE key='revision'", (revision,))
-                c.execute("INSERT INTO effects(run_id,before_json,after_json,revision) VALUES(?,?,?,?)",
+                c.execute("UPDATE meta SET value=%s WHERE key='revision'", (revision,))
+                c.execute("INSERT INTO effects(run_id,before_json,after_json,revision) VALUES(%s,%s,%s,%s)",
                           (run, encode(before), encode(after), revision))
                 self._event(c, run, "written", f"Inventory transaction committed at revision {revision}.")
                 self._update(c, run, checkpoint="written")
@@ -324,7 +295,7 @@ class Engine:
                     return
             else:
                 self._event(c, run, "deduplicated", "Existing effect receipt reused; no duplicate write.")
-            effect = c.execute("SELECT * FROM effects WHERE run_id=?", (run,)).fetchone()
+            effect = c.execute("SELECT * FROM effects WHERE run_id=%s", (run,)).fetchone()
             if self._inventory(c) != json.loads(effect["after_json"]):
                 self._update(c, run, state="blocked", error="Inventory changed before verification")
                 self._event(c, run, "blocked", "Verification conflict; manual review required.")
@@ -335,18 +306,18 @@ class Engine:
     def rollback(self, run):
         with self.tx() as c:
             row = self._run(c, run)
-            effect = c.execute("SELECT * FROM effects WHERE run_id=?", (run,)).fetchone()
-            revision = c.execute("SELECT value FROM meta WHERE key='revision'").fetchone()[0]
+            effect = c.execute("SELECT * FROM effects WHERE run_id=%s", (run,)).fetchone()
+            revision = self._revision(c, lock=True)
             if row["state"] != "completed" or effect is None or effect["rolled_back"]:
                 raise WorkflowError("Run cannot be rolled back")
             if revision != effect["revision"] or self._inventory(c) != json.loads(effect["after_json"]):
                 self._event(c, run, "rollback_conflict", "A later inventory transaction exists.")
                 return False
             before = json.loads(effect["before_json"])
-            c.executemany("UPDATE inventory SET price_cents=?,stock=? WHERE sku=?",
+            c.cursor().executemany("UPDATE inventory SET price_cents=%s,stock=%s WHERE sku=%s",
                           [(r["price_cents"], r["stock"], r["sku"]) for r in before])
             c.execute("UPDATE meta SET value=value+1 WHERE key='revision'")
-            c.execute("UPDATE effects SET rolled_back=1 WHERE run_id=?", (run,))
+            c.execute("UPDATE effects SET rolled_back=1 WHERE run_id=%s", (run,))
             self._update(c, run, state="rolled_back", checkpoint="rolled_back")
             self._event(c, run, "rolled_back", "Previous inventory restored in an atomic transaction.")
             return True

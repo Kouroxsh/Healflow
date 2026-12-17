@@ -1,6 +1,5 @@
-import tempfile
+from tests.support import isolated_database
 import unittest
-from pathlib import Path
 from healflow.engine import Engine, TransientError
 from healflow.vendor import local_vendor
 
@@ -12,8 +11,8 @@ class VendorTests(unittest.TestCase):
             self.assertEqual(len(fetch("transient", 3)), 3)
 
     def test_http_drift_transaction(self):
-        with local_vendor() as fetch, tempfile.TemporaryDirectory() as temp:
-            engine = Engine(Path(temp)/"vendor.db", source=fetch)
+        with local_vendor() as fetch, isolated_database() as dsn:
+            engine = Engine(dsn, source=fetch)
             run = engine.start("schema_drift")
             self.assertEqual(engine.snapshot()["runs"][0]["state"], "review")
             engine.approve(run)

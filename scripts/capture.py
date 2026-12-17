@@ -1,6 +1,6 @@
 """Optional actual-browser evidence: pip install playwright; playwright install chromium."""
 import os
-import tempfile
+from tests.support import isolated_database
 import threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -9,8 +9,8 @@ from healflow.server import make_server
 from healflow.vendor import local_vendor
 
 output = Path(__file__).resolve().parents[1] / "docs"
-with tempfile.TemporaryDirectory() as tmp, local_vendor() as source:
-    engine = Engine(Path(tmp)/"capture.db", source=source)
+with isolated_database() as dsn, local_vendor() as source:
+    engine = Engine(dsn, source=source)
     server = make_server(engine, 0)
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()

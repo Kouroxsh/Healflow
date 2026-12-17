@@ -1,3 +1,4 @@
+from tests.support import isolated_database
 import concurrent.futures
 import tempfile
 import unittest
@@ -14,9 +15,7 @@ KEYS={role:(role+"-")*16 for role in ("admin","operator","viewer")}
 
 class QueueTests(unittest.TestCase):
     def setUp(self):
-        tmp=tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.path=Path(tmp.name)/"test.db"
+        self.path=self.enterContext(isolated_database())
         self.engine=Engine(self.path,sleeper=lambda _:None)
         self.now=100
         self.queue=JobQueue(self.engine, now=lambda:self.now,lease_seconds=10)
@@ -124,9 +123,7 @@ class QueueTests(unittest.TestCase):
 
 class APITests(unittest.TestCase):
     def setUp(self):
-        tmp=tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.path=Path(tmp.name)/"test.db"
+        self.path=self.enterContext(isolated_database())
         self.client=TestClient(create_app(self.path,KEYS,["testserver"],demo_enabled=True))
         self.addCleanup(self.client.close)
         self.queue=JobQueue(Engine(self.path))
@@ -195,14 +192,15 @@ class AdminTests(unittest.TestCase):
     def test_catalog_initialization_and_backup(self):
         from healflow.admin import initialize_catalog, backup
         from healflow.engine import WorkflowError
-        with tempfile.TemporaryDirectory() as tmp:
-            db=Path(tmp)/"source.db"
-            dest=Path(tmp)/"backup.db"
+        with tempfile.TemporaryDirectory() as tmp, isolated_database() as db:
+            dest=Path(tmp)/"backup.dump"
             catalog=[{"sku":"CUSTOM","price_cents":425,"stock":12}]
             initialize_catalog(db,catalog)
             self.assertEqual(Engine(db).snapshot()["inventory"],catalog)
             backup(db,dest)
-            self.assertEqual(Engine(dest).snapshot()["inventory"],catalog)
+            import subprocess
+            archive = subprocess.check_output(["pg_restore", "--file=-", str(dest)], text=True)
+            self.assertIn("CUSTOM", archive)
             with self.assertRaises(FileExistsError):
                 backup(db,dest)
             q=JobQueue(Engine(db))

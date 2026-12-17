@@ -1,8 +1,8 @@
 FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HEALFLOW_DB=/data/healflow.db
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && groupadd -r healflow && useradd -r -g healflow healflow && mkdir -p /data && chown healflow:healflow /data
+RUN pip install --no-cache-dir -r requirements.txt && groupadd -r healflow && useradd -r -g healflow healflow
 COPY healflow ./healflow
 USER healflow
 EXPOSE 8080

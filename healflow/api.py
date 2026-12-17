@@ -74,7 +74,7 @@ def create_app(db=None, keys=None, hosts=None, *, demo_enabled=None):
         raise RuntimeError("Configure three distinct role keys of at least 32 characters")
     digests={role:hashlib.sha256(k.encode()).digest() for role,k in keys.items()}
     enabled=demo_enabled if demo_enabled is not None else os.environ.get("HEALFLOW_ENABLE_DEMO")=="1"
-    engine=Engine(db or os.environ.get("HEALFLOW_DB","healflow.db"))
+    engine=Engine(db or os.environ.get("HEALFLOW_DATABASE_URL"))
     queue=JobQueue(engine)
     app=FastAPI(title="Healflow control plane",version="2.0.0",docs_url=None,redoc_url=None)
     app.add_middleware(BodyLimit)

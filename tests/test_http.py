@@ -1,10 +1,9 @@
+from tests.support import isolated_database
 import json
-import tempfile
 import threading
 import unittest
 import urllib.request
 import urllib.error
-from pathlib import Path
 
 from healflow.engine import Engine
 from healflow.server import make_server
@@ -12,9 +11,8 @@ from healflow.server import make_server
 
 class HTTPTests(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.server = make_server(Engine(Path(tmp.name) / "http.db", sleeper=lambda _: None), 0)
+        self.path = self.enterContext(isolated_database())
+        self.server = make_server(Engine(self.path, sleeper=lambda _: None), 0)
         t = threading.Thread(target=self.server.serve_forever, daemon=True)
         t.start()
         self.addCleanup(self.server.server_close)

@@ -1,7 +1,6 @@
+from tests.support import isolated_database
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from healflow.engine import Engine, WorkflowError, normalize, CANONICAL, MAPPINGS, source_fixture, TransientError
@@ -9,9 +8,7 @@ from healflow.engine import Engine, WorkflowError, normalize, CANONICAL, MAPPING
 
 class EngineTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.path = Path(self.temp.name) / "engine.db"
+        self.path = self.enterContext(isolated_database())
         self.engine = Engine(self.path, sleeper=lambda _: None)
         self.before = self.engine.snapshot()["inventory"]
 

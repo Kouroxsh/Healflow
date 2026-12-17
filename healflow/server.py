@@ -95,11 +95,11 @@ def make_server(engine, port=8080):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", default="healflow.db")
+    parser.add_argument("--dsn", help="PostgreSQL connection string; defaults to HEALFLOW_DATABASE_URL")
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
     with local_vendor() as source:
-        server = make_server(Engine(args.db, source=source), args.port)
+        server = make_server(Engine(args.dsn, source=source), args.port)
         print(f"Healflow local sandbox: http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()
