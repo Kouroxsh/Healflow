@@ -88,7 +88,7 @@ def create_app(db=None, keys=None, hosts=None, *, demo_enabled=None):
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["X-Frame-Options"]="DENY"
         response.headers["Referrer-Policy"]="no-referrer"
-        response.headers["Content-Security-Policy"]="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        response.headers["Content-Security-Policy"]="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
         return response
 
     def principal(credentials: Annotated[HTTPAuthorizationCredentials|None,Depends(auth)]):
@@ -183,5 +183,15 @@ def create_app(db=None, keys=None, hosts=None, *, demo_enabled=None):
     @app.get("/style.css",include_in_schema=False)
     def css():
         return FileResponse(STATIC/"style.css",media_type="text/css")
+
+    @app.get("/control.css",include_in_schema=False)
+    def control_css():
+        return FileResponse(STATIC/"control.css",media_type="text/css")
+
+    @app.get("/fonts/{name}",include_in_schema=False)
+    def font(name:str):
+        if name not in ("space-400Regular.woff","space-700Bold.woff"):
+            raise HTTPException(404,"Unknown font")
+        return FileResponse(STATIC/"fonts"/name,media_type="font/woff")
 
     return app

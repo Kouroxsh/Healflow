@@ -2,9 +2,9 @@
 
 A self-healing inventory workflow control plane with bounded schema repair, approval gates, durable command execution and transactional recovery.
 
-![Authenticated control plane showing an actual queued repair review](docs/control-review.png)
+![Healflow runs in the light theme, captured from the running control plane](docs/control-runs.png)
 
-[Rollback screenshot](docs/control-rollback.png) · [Mobile screenshot](docs/control-mobile.png) · [Case study](docs/CASE_STUDY.md) · [Deployment and operations](docs/DEPLOYMENT.md)
+[Dark theme](docs/control-dark.png) · [Execution detail and JSON diff](docs/control-review.png) · [Mobile](docs/control-mobile.png) · [Case study](docs/CASE_STUDY.md) · [Deployment and operations](docs/DEPLOYMENT.md)
 
 ## Control plane (v2)
 
@@ -31,7 +31,7 @@ In another terminal from this directory run `python -m healflow.worker`. Open <h
 python -m unittest discover -v
 ```
 
-**Verification:** 54 automated tests passed locally, including authorization, payload limits, idempotency conflicts, concurrent claim and submission, expired lease recovery after a committed effect, persisted retry budget, and backup. [Test log](docs/test-results-v2.txt). Chromium exercised the actual ASGI service and independent worker. Docker build and remote CI are separately configured, not verified locally.
+**Verification:** 54 automated tests passed locally, including authorization, payload limits, idempotency conflicts, concurrent claim and submission, expired lease recovery after a committed effect, persisted retry budget, and backup. [Test log](docs/test-results-v2.txt). Chromium exercised the actual ASGI service and independent worker, including independent run detail, filtering, search, JSON and table diffs, both color themes, mobile layout, and approval/rollback. Docker build and remote CI are separately configured, not verified locally.
 
 This is a single-node deployable control-plane reference, not a validated production customer deployment. Role keys are shared credentials, SQLite is local, the catalog is bounded and repair mappings are reviewed. TLS, individual identities, high availability, production external connectors, load/security testing and deployment validation remain adoption requirements. No real provider credentials are included.
 
