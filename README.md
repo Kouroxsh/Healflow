@@ -1,14 +1,43 @@
 # Healflow
 
-A self-healing inventory workflow that detects API schema drift, validates a bounded repair, and resumes without duplicating a committed write.
+A self-healing inventory workflow control plane with bounded schema repair, approval gates, durable command execution and transactional recovery.
 
-Healflow is a working portfolio project: a Python engine, SQLite audit journal, isolated HTTP vendor simulator and browser control plane. It does not need an LLM, API token, cloud account or third-party dependency.
+![Authenticated control plane showing an actual queued repair review](docs/control-review.png)
 
-![Healflow running locally — review pending after a detected schema change](docs/review-desktop.png)
+[Rollback screenshot](docs/control-rollback.png) · [Mobile screenshot](docs/control-mobile.png) · [Case study](docs/CASE_STUDY.md) · [Deployment and operations](docs/DEPLOYMENT.md)
 
-[Completed execution](docs/completed-desktop.png) · [Mobile screenshot](docs/review-mobile.png) · [Case study](docs/CASE_STUDY.md)
+## Control plane (v2)
 
-## Run
+- Authenticated FastAPI service, OpenAPI contract, admin/operator/viewer roles, mandatory idempotency keys and bounded request/rate limits.
+- Independent worker processes with a durable SQLite command queue, lease reclamation, bounded attempts and dead-job visibility.
+- Real JSON feed ingestion; schema validation and approval gates protect the destination catalog. Optional local HTTP fault scenarios are disabled by default.
+- Durable source retry budget, effect receipts and revision-guarded rollback. Audit trail and protected Prometheus-format queue metrics.
+- Non-root Docker image and Compose deployment with a persistent local volume and loopback port binding.
+
+Install the verified dependencies and configure three distinct credentials:
+
+```sh
+python -m pip install -r requirements-dev.txt
+export HEALFLOW_ADMIN_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
+export HEALFLOW_OPERATOR_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
+export HEALFLOW_VIEWER_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
+export HEALFLOW_ENABLE_DEMO=1  # only for an isolated demonstration
+python -m uvicorn healflow.api:create_app --factory --host 127.0.0.1 --port 8080
+```
+
+In another terminal from this directory run `python -m healflow.worker`. Open <http://127.0.0.1:8080> and enter a configured role key. See the [deployment guide](docs/DEPLOYMENT.md) for catalog initialization, API requests, backup, monitoring and security boundaries.
+
+```sh
+python -m unittest discover -v
+```
+
+**Verification:** 54 automated tests passed locally, including authorization, payload limits, idempotency conflicts, concurrent claim and submission, expired lease recovery after a committed effect, persisted retry budget, and backup. [Test log](docs/test-results-v2.txt). Chromium exercised the actual ASGI service and independent worker. Docker build and remote CI are separately configured, not verified locally.
+
+This is a single-node deployable control-plane reference, not a validated production customer deployment. Role keys are shared credentials, SQLite is local, the catalog is bounded and repair mappings are reviewed. TLS, individual identities, high availability, production external connectors, load/security testing and deployment validation remain adoption requirements. No real provider credentials are included.
+
+---
+
+## Standalone local demo (v1)
 
 Python 3.11+.
 
@@ -61,7 +90,7 @@ flowchart LR
 
 ## Verification
 
-31 automated tests passed locally, including HTTP vendor errors, HTTP control-plane authorization, invalid and ambiguous schemas, approval, restart/resume, duplicate-write prevention, stale changes and rollback conflicts. [Recorded test output](docs/test-results.txt).
+The original 31 engine and local HTTP tests passed locally, including HTTP vendor errors, HTTP control-plane authorization, invalid and ambiguous schemas, approval, restart/resume, duplicate-write prevention, stale changes and rollback conflicts. [Recorded test output](docs/test-results.txt).
 
 The actual dashboard was also exercised in Chromium: run a schema drift scenario, approve, verify, roll back and check a 390px mobile viewport. Optional screenshot reproduction:
 

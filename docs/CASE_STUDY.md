@@ -28,3 +28,9 @@ The [desktop review screenshot](review-desktop.png), [completed execution](compl
 ## Commercial extension
 
 A provider-specific implementation can use the same policy-driven repair and audit pattern for catalog sync, inventory feeds or order imports. A real integration requires an authorized sandbox, a stable canonical contract, provider-supported idempotency, operational access controls and validated compensation for remote side effects. This prototype deliberately rejects unknown schema mappings rather than guessing.
+
+## Control plane upgrade (v2)
+
+The integration now exposes authenticated JSON ingestion and asynchronous commands. A separate worker claims durable jobs; the API does not perform side effects synchronously. An operator can submit a feed, while only an admin can approve a repair or authorize rollback. A viewer can inspect runs and metrics. Repeated submissions with the same idempotency key return the existing job; incompatible reuse is rejected.
+
+The new test suite includes concurrent API queue admission/worker claims, command replay after a committed effect, expiry and recovery of worker leases, approval permissions, request-size limits, retry budget persistence and consistent backup. The browser screenshots show the actual FastAPI control plane operating against a separate worker process. These are local results with a sample feed, not a production SLA.

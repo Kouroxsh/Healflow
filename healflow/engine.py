@@ -6,6 +6,7 @@ import json
 import sqlite3
 import time
 import uuid
+import re
 from pathlib import Path
 from typing import Any
 
@@ -98,6 +99,8 @@ def source_fixture(scenario: str, attempt: int) -> list:
 class Engine:
     def __init__(self, path: str | Path, *, sleeper=time.sleep, source=None):
         self.path = str(path)
+        with contextlib.closing(sqlite3.connect(self.path, timeout=10)) as c:
+            c.execute("PRAGMA journal_mode=WAL")
         self.sleeper = sleeper
         self.source = source
         with self.tx() as c:
@@ -106,6 +109,7 @@ class Engine:
                 id TEXT PRIMARY KEY, scenario TEXT NOT NULL, state TEXT NOT NULL,
                 checkpoint TEXT NOT NULL, raw TEXT, proposal TEXT, version TEXT,
                 error TEXT, base_revision INTEGER, created REAL NOT NULL, updated REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS fetch_attempts(run_id TEXT PRIMARY KEY, attempts INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS events(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
                 kind TEXT NOT NULL, detail TEXT NOT NULL, at REAL NOT NULL);
@@ -116,6 +120,8 @@ class Engine:
                 revision INTEGER NOT NULL, rolled_back INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value INTEGER NOT NULL);
             INSERT OR IGNORE INTO meta VALUES('revision',0);
+            CREATE INDEX IF NOT EXISTS events_run_id ON events(run_id,id);
+            CREATE INDEX IF NOT EXISTS runs_created ON runs(created DESC);
             """)
             if c.execute("SELECT COUNT(*) FROM inventory").fetchone()[0] == 0:
                 c.executemany("INSERT INTO inventory VALUES(?,?,?)",
@@ -125,6 +131,8 @@ class Engine:
     def tx(self):
         c = sqlite3.connect(self.path, timeout=10)
         c.row_factory = sqlite3.Row
+        c.execute("PRAGMA busy_timeout=10000")
+        c.execute("PRAGMA foreign_keys=ON")
         try:
             c.execute("BEGIN IMMEDIATE")
             yield c
@@ -163,17 +171,37 @@ class Engine:
             return {"runs": rows, "inventory": self._inventory(c),
                     "revision": c.execute("SELECT value FROM meta WHERE key='revision'").fetchone()[0]}
 
-    def start(self, scenario):
-        if scenario not in SCENARIOS:
+    def create_run(self, scenario, run=None, *, raw=None, actor="local"):
+        if scenario not in SCENARIOS and not (scenario == "ingested" and raw is not None):
             raise WorkflowError("Unknown scenario")
-        run = uuid.uuid4().hex[:16]
+        if scenario in SCENARIOS and raw is not None:
+            raise WorkflowError("Scenario and external payload are mutually exclusive")
+        run = run or uuid.uuid4().hex[:16]
+        if not re.fullmatch(r"[a-f0-9]{16,32}", run):
+            raise WorkflowError("Invalid run identifier")
+        encoded = encode(raw) if raw is not None else None
+        if encoded is not None and len(encoded.encode()) > 128_000:
+            raise WorkflowError("Source payload exceeds limit")
         with self.tx() as c:
+            old = c.execute("SELECT * FROM runs WHERE id=?", (run,)).fetchone()
+            if old:
+                if old["scenario"] != scenario:
+                    raise WorkflowError("Run identifier conflict")
+                return run
             now = time.time()
-            c.execute("INSERT INTO runs(id,scenario,state,checkpoint,created,updated) VALUES(?,?,?,?,?,?)",
-                      (run, scenario, "running", "created", now, now))
-            self._event(c, run, "started", f"Scenario: {scenario}")
+            c.execute("INSERT INTO runs(id,scenario,state,checkpoint,raw,created,updated) VALUES(?,?,?,?,?,?,?)",
+                      (run, scenario, "running", "fetched" if encoded is not None else "created", encoded, now, now))
+            self._event(c, run, "started", f"Scenario: {scenario}; actor: {actor}")
+        return run
+
+    def start(self, scenario):
+        run = self.create_run(scenario)
         self.resume(run)
         return run
+
+    def run_state(self, run):
+        with self.tx() as c:
+            return dict(self._run(c, run))
 
     def resume(self, run):
         # Serialize each state-changing step with SQLite; re-read state before every write.
@@ -187,14 +215,25 @@ class Engine:
             checkpoint = row["checkpoint"]
             scenario = row["scenario"]
         if checkpoint == "created":
-            for attempt in range(1, 4):
+            while True:
+                with self.tx() as c:
+                    current = self._run(c, run)
+                    if current["checkpoint"] != "created" or current["state"] != "running":
+                        break
+                    c.execute("INSERT OR IGNORE INTO fetch_attempts VALUES(?,0)", (run,))
+                    attempt = c.execute("SELECT attempts FROM fetch_attempts WHERE run_id=?", (run,)).fetchone()[0] + 1
+                    if attempt > 3:
+                        self._update(c, run, state="blocked", error="Persistent retry budget exhausted")
+                        self._event(c, run, "blocked", "Persistent retry budget exhausted")
+                        return
+                    c.execute("UPDATE fetch_attempts SET attempts=? WHERE run_id=?", (attempt, run))
                 try:
                     raw = (self.source or source_fixture)(scenario, attempt)
                     with self.tx() as c:
                         if self._run(c, run)["checkpoint"] != "created":
                             break
                         self._update(c, run, raw=encode(raw), checkpoint="fetched")
-                        self._event(c, run, "fetched", f"{len(raw)} records captured; attempt {attempt}.")
+                        self._event(c, run, "fetched", f"{len(raw) if isinstance(raw, list) else 0} records captured; attempt {attempt}.")
                     break
                 except TransientError as exc:
                     with self.tx() as c:

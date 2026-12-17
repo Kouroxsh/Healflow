@@ -12,6 +12,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements-dev.txt
       - run: python -m compileall -q healflow tests
       - run: python -m unittest discover -v
-      - run: node --check healflow/static/app.js
+      - run: node --check healflow/static/app.js && node --check healflow/static/control.js
+      - run: docker compose config --quiet
+        env:
+          HEALFLOW_ADMIN_KEY: ci-format-check-only-admin-key-123456789
+          HEALFLOW_OPERATOR_KEY: ci-format-check-only-operator-key-123456
+          HEALFLOW_VIEWER_KEY: ci-format-check-only-viewer-key-12345678
+      - run: docker build -t healflow:ci .
